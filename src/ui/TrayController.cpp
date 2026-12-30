@@ -138,6 +138,11 @@ TrayController::TrayController(bool startInTray, MainWindow::TabIndex initialTab
         });
         syncTrayVisuals();
         m_tray->show();
+        // Force a post-registration icon sync so KDE Plasma StatusNotifierItem always receives NewIcon
+        QTimer::singleShot(250, this, [this]() {
+            m_lastTrayIconKey.clear();
+            syncTrayVisuals();
+        });
     }
 
     // Timers: lightweight polling; hardware polling pauses when window is hidden!
@@ -350,9 +355,20 @@ void TrayController::syncTrayVisuals() {
     const bool spinning = m_downloadActive || !m_liveStatus.busyModels.isEmpty();
     const bool hasUpdate = !m_latestVersion.isEmpty() && EngineVersionUtil::isNewerVersion(m_latestVersion, m_localVersion);
 
-    const QIcon icon = TrayIconRenderer::renderIcon(m_appCfg.trayIconTheme, active, failed, spinning, m_spinStep, hasUpdate);
+    const QString iconKey = QStringLiteral("%1:%2:%3:%4:%5:%6")
+                                .arg(m_appCfg.trayIconTheme)
+                                .arg(active ? 1 : 0)
+                                .arg(failed ? 1 : 0)
+                                .arg(spinning ? 1 : 0)
+                                .arg(spinning ? m_spinStep : 0)
+                                .arg(hasUpdate ? 1 : 0);
+
     if (m_tray) {
-        m_tray->setIcon(icon);
+        if (iconKey != m_lastTrayIconKey) {
+            m_lastTrayIconKey = iconKey;
+            const QIcon icon = TrayIconRenderer::renderIcon(m_appCfg.trayIconTheme, active, failed, spinning, m_spinStep, hasUpdate);
+            m_tray->setIcon(icon);
+        }
 
         QStringList tip;
         tip << QStringLiteral("%1: %2").arg(m_appCfg.serviceName, m_serviceState);

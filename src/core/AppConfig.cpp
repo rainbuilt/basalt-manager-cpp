@@ -132,17 +132,20 @@ bool AppConfig::setAutostartInstalled(bool enabled, const QString &execPath, QSt
         if (errorOut) *errorOut = sf.errorString();
         return false;
     }
+    const QString iconPng = XdgPaths::dataHome() + QStringLiteral("/icons/hicolor/256x256/apps/basalt-manager.png");
+    const QString iconVal = QFileInfo::exists(iconPng) ? iconPng : QStringLiteral("basalt-manager");
     const QString content = QStringLiteral(
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=Basalt Manager\n"
         "Comment=Tray and control center for the Basalt local LLM inference engine\n"
         "Exec=%1 --tray\n"
-        "Icon=basalt-manager\n"
+        "Icon=%2\n"
         "Terminal=false\n"
         "Categories=Utility;Development;\n"
+        "StartupWMClass=basalt-manager\n"
         "X-GNOME-Autostart-enabled=true\n"
-    ).arg(execPath);
+    ).arg(execPath, iconVal);
     sf.write(content.toUtf8());
     if (!sf.commit()) {
         if (errorOut) *errorOut = sf.errorString();

@@ -144,6 +144,7 @@ int main(int argc, char *argv[]) {
     app.setApplicationDisplayName(QStringLiteral("Basalt Manager"));
     app.setApplicationVersion(QStringLiteral(BASALT_MANAGER_VERSION));
     app.setDesktopFileName(QStringLiteral("basalt-manager"));
+    app.setWindowIcon(bm::TrayIconRenderer::renderAppIcon());
     app.setQuitOnLastWindowClosed(false);
 
     QCommandLineParser parser;
@@ -157,13 +158,19 @@ int main(int argc, char *argv[]) {
     QCommandLineOption selfTestOpt(QStringLiteral("self-test"), QStringLiteral("Run non-interactive smoke tests and exit."));
     QCommandLineOption dumpShotsOpt(QStringLiteral("dump-screenshots"), QStringLiteral("Render UI tab screenshots into directory and exit."), QStringLiteral("dir"));
     QCommandLineOption demoOpt(QStringLiteral("demo"), QStringLiteral("Use anonymized demo data (for --dump-screenshots)."));
+    QCommandLineOption exportIconsOpt(QStringLiteral("export-icons"), QStringLiteral("Export multi-size hicolor PNG app icons into directory and exit."), QStringLiteral("dir"));
     parser.addOption(trayOpt);
     parser.addOption(tabOpt);
     parser.addOption(langOpt);
     parser.addOption(selfTestOpt);
     parser.addOption(dumpShotsOpt);
     parser.addOption(demoOpt);
+    parser.addOption(exportIconsOpt);
     parser.process(app);
+
+    if (parser.isSet(exportIconsOpt)) {
+        return bm::TrayIconRenderer::exportAppIconPngs(parser.value(exportIconsOpt)) ? 0 : 1;
+    }
 
     const QString langOverride = parser.isSet(langOpt) ? parser.value(langOpt) : QString();
 

@@ -1,6 +1,7 @@
 #include "ui/TrayIconRenderer.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -31,6 +32,34 @@ QString svgArc(double cx, double cy, double r, double startDeg, double sweepDeg)
         .arg(y2, 0, 'f', 2);
 }
 
+QPixmap renderSvgBytesAtSize(const QByteArray &svgBytes, int size) {
+    QSvgRenderer renderer(svgBytes);
+    QPixmap pm(size, size);
+    pm.fill(Qt::transparent);
+    if (renderer.isValid()) {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        renderer.render(&p, QRectF(0, 0, size, size));
+        p.end();
+    }
+    return pm;
+}
+
+QPixmap renderSvgResourceAtSize(const QString &resPath, int size) {
+    QSvgRenderer renderer(resPath);
+    QPixmap pm(size, size);
+    pm.fill(Qt::transparent);
+    if (renderer.isValid()) {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        renderer.render(&p, QRectF(0, 0, size, size));
+        p.end();
+    }
+    return pm;
+}
+
 } // namespace
 
 QString TrayIconRenderer::resolveTheme(const QString &pref) {
@@ -47,22 +76,27 @@ QString TrayIconRenderer::buildSvg(const QString &themePref, bool active, bool f
     QStringList ring;
     QString idleH2;
     QString center;
+    QString hexStroke;
 
     if (mode == QStringLiteral("dark")) {
         ring = {QStringLiteral("#F8FAFC"), QStringLiteral("#CBD5E1"), QStringLiteral("#94A3B8"),
-                QStringLiteral("#64748B"), QStringLiteral("#475569"), QStringLiteral("#94A3B8")};
-        idleH2 = QStringLiteral("#94A3B8");
+                QStringLiteral("#64748B"), QStringLiteral("#94A3B8"), QStringLiteral("#CBD5E1")};
+        idleH2 = QStringLiteral("#E2E8F0");
         center = failed ? QStringLiteral("#EF4444") : (active ? QStringLiteral("#22C55E") : QStringLiteral("#F59E0B"));
+        hexStroke = QStringLiteral("#0F172A");
     } else if (mode == QStringLiteral("light")) {
         ring = {QStringLiteral("#0F172A"), QStringLiteral("#334155"), QStringLiteral("#475569"),
                 QStringLiteral("#64748B"), QStringLiteral("#94A3B8"), QStringLiteral("#334155")};
         idleH2 = QStringLiteral("#1E293B");
         center = failed ? QStringLiteral("#DC2626") : (active ? QStringLiteral("#16A34A") : QStringLiteral("#EA580C"));
+        hexStroke = QStringLiteral("#FFFFFF");
     } else {
+        // High-contrast color palette readable on both dark and light Plasma panels
         ring = {QStringLiteral("#FFC566"), QStringLiteral("#F59E0B"), QStringLiteral("#F2662B"),
-                QStringLiteral("#C9461C"), QStringLiteral("#475569"), QStringLiteral("#2C353E")};
-        idleH2 = QStringLiteral("#222A31");
+                QStringLiteral("#EA580C"), QStringLiteral("#64748B"), QStringLiteral("#475569")};
+        idleH2 = QStringLiteral("#334155");
         center = failed ? QStringLiteral("#EF4444") : (active ? QStringLiteral("#22C55E") : QStringLiteral("url(#ember)"));
+        hexStroke = QStringLiteral("#E2E8F0");
     }
 
     QString h[6];
@@ -102,8 +136,8 @@ QString TrayIconRenderer::buildSvg(const QString &themePref, bool active, bool f
         const QString stroke = active ? QStringLiteral("#22C55E") : QStringLiteral("#F59E0B");
         const double angle = ((spinStep % 6) * 60.0) - 55.0;
         overlay += QStringLiteral(
-            "<circle cx=\"32.0\" cy=\"32.0\" r=\"14.5\" fill=\"none\" stroke=\"%1\" stroke-width=\"2.0\" stroke-opacity=\"0.28\"/>"
-            "<path d=\"%2\" fill=\"none\" stroke=\"%1\" stroke-width=\"2.8\" stroke-linecap=\"round\" stroke-opacity=\"0.95\"/>")
+            "<circle cx=\"32.0\" cy=\"32.0\" r=\"14.5\" fill=\"none\" stroke=\"%1\" stroke-width=\"2.2\" stroke-opacity=\"0.35\"/>"
+            "<path d=\"%2\" fill=\"none\" stroke=\"%1\" stroke-width=\"3.0\" stroke-linecap=\"round\" stroke-opacity=\"0.95\"/>")
                        .arg(stroke, svgArc(32.0, 32.0, 14.5, angle, 110.0));
     }
     if (hasUpdate) {
@@ -114,6 +148,7 @@ QString TrayIconRenderer::buildSvg(const QString &themePref, bool active, bool f
     return QStringLiteral(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"64\" height=\"64\">"
         "%1"
+        "<g stroke=\"%9\" stroke-opacity=\"0.35\" stroke-width=\"1.0\" stroke-linejoin=\"round\">"
         "<polygon points=\"42.27,3.70 51.52,9.04 51.52,19.72 42.27,25.06 33.02,19.72 33.02,9.04\" fill=\"%2\"/>"
         "<polygon points=\"52.55,21.50 61.80,26.84 61.80,37.52 52.55,42.86 43.30,37.52 43.30,26.84\" fill=\"%3\"/>"
         "<polygon points=\"42.27,39.30 51.52,44.64 51.52,55.32 42.27,60.66 33.02,55.32 33.02,44.64\" fill=\"%4\"/>"
@@ -121,22 +156,42 @@ QString TrayIconRenderer::buildSvg(const QString &themePref, bool active, bool f
         "<polygon points=\"11.45,21.50 20.70,26.84 20.70,37.52 11.45,42.86 2.20,37.52 2.20,26.84\" fill=\"%6\"/>"
         "<polygon points=\"21.73,3.70 30.98,9.04 30.98,19.72 21.73,25.06 12.48,19.72 12.48,9.04\" fill=\"%7\"/>"
         "<polygon points=\"32.00,21.50 41.25,26.84 41.25,37.52 32.00,42.86 22.75,37.52 22.75,26.84\" fill=\"%8\"/>"
-        "%9"
+        "</g>"
+        "%10"
         "</svg>")
-        .arg(defs, h[0], h[1], h[2], h[3], h[4], h[5], center, overlay);
+        .arg(defs, h[0], h[1], h[2], h[3], h[4], h[5], center, hexStroke)
+        .arg(overlay);
 }
 
 QIcon TrayIconRenderer::renderIcon(const QString &themePref, bool active, bool failed,
-                                   bool spinning, int spinStep, bool hasUpdate, int size) {
+                                   bool spinning, int spinStep, bool hasUpdate) {
     const QByteArray svg = buildSvg(themePref, active, failed, spinning, spinStep, hasUpdate).toUtf8();
-    QSvgRenderer renderer(svg);
-    QPixmap pm(size, size);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    renderer.render(&p);
-    p.end();
-    return QIcon(pm);
+    QIcon icon;
+    for (int sz : {16, 22, 24, 32, 48, 64, 128}) {
+        icon.addPixmap(renderSvgBytesAtSize(svg, sz));
+    }
+    return icon;
+}
+
+QIcon TrayIconRenderer::renderAppIcon() {
+    QIcon icon;
+    for (int sz : {16, 24, 32, 48, 64, 128, 256}) {
+        icon.addPixmap(renderSvgResourceAtSize(QStringLiteral(":/icons/app-icon.svg"), sz));
+    }
+    return icon;
+}
+
+bool TrayIconRenderer::exportAppIconPngs(const QString &hicolorDir) {
+    bool allOk = true;
+    for (int sz : {16, 22, 24, 32, 48, 64, 128, 256, 512}) {
+        const QString dirPath = QStringLiteral("%1/%2x%2/apps").arg(hicolorDir).arg(sz);
+        QDir().mkpath(dirPath);
+        const QPixmap pm = renderSvgResourceAtSize(QStringLiteral(":/icons/app-icon.svg"), sz);
+        if (pm.isNull() || !pm.save(dirPath + QStringLiteral("/basalt-manager.png"), "PNG")) {
+            allOk = false;
+        }
+    }
+    return allOk;
 }
 
 QIcon TrayIconRenderer::makeDotIcon(const QString &hexColor, int size) {

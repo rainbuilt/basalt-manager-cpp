@@ -61,6 +61,7 @@ private:
     bool m_hwPollInFlight = false;
     bool m_updateCheckInFlight = false;
     int m_spinStep = 0;
+    QString m_lastTrayIconKey;
 
     BasaltApiClient m_apiClient;
     MainWindow *m_window = nullptr;

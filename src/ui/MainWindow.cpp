@@ -8,6 +8,7 @@
 #include "ui/LogsTab.h"
 #include "ui/ModelsTab.h"
 #include "ui/SettingsTab.h"
+#include "ui/TrayIconRenderer.h"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -20,7 +21,7 @@
 namespace bm {
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
-    setWindowIcon(QIcon(QStringLiteral(":/icons/app-icon.svg")));
+    setWindowIcon(TrayIconRenderer::renderAppIcon());
     resize(1040, 700);
     setMinimumSize(780, 520);
 

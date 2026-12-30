@@ -11,7 +11,9 @@ public:
     static QString buildSvg(const QString &themePref, bool active, bool failed,
                             bool spinning, int spinStep, bool hasUpdate);
     static QIcon renderIcon(const QString &themePref, bool active, bool failed,
-                            bool spinning, int spinStep, bool hasUpdate, int size = 64);
+                            bool spinning, int spinStep, bool hasUpdate);
+    static QIcon renderAppIcon();
+    static bool exportAppIconPngs(const QString &hicolorDir);
     static QIcon makeDotIcon(const QString &hexColor, int size = 16);
 };
 

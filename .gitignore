@@ -1,25 +1,10 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-env/
-
-# PyInstaller
 build/
+build-*/
+CMakeUserPresets.json
+.cache/
+*.user
+*.autosave
+__pycache__/
+*.pyc
 dist/
-basalt-manager-build/
-.build/
-*.manifest
-
-# Editors / OS
-.idea/
-.vscode/
-*.swp
-.DS_Store
-
-# Local only (never push to GitHub)
-AGENTS.md
-tests/
-tools/
+*.egg-info/

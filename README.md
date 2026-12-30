@@ -1,309 +1,187 @@
-# <img src="pics/app-icon.svg" width="24" alt="basalt-manager"> basalt-manager
+# <img src="pics/app-icon.svg" width="24" alt="basalt-manager-cpp"> basalt-manager-cpp
 
-[![Release](https://img.shields.io/github/v/release/s-n-alexeyev/basalt-manager?label=release&color=blue)](https://github.com/s-n-alexeyev/basalt-manager/releases/latest)
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![Qt](https://img.shields.io/badge/Qt-6%20PyQt6-green)
-![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)
+![Qt6](https://img.shields.io/badge/Qt-6%20Widgets%2FNetwork%2FSvg-green)
+![Platform](https://img.shields.io/badge/platform-Linux%20XDG%20%2B%20systemd%20--user-lightgrey)
 
-A small single-file tray application for Linux that manages the **basalt** inference engine:
-start/stop the service, download and manage models from Hugging Face, keep the engine up to date,
-read its logs, open the web monitor, tune per-model launch parameters for your hardware, and run
-benchmarks — all from the system tray.
+A lightweight, native **C++20 + Qt6** system tray & unified 7-tab Control Center for the [**Basalt**](https://github.com/jesdga95/basalt) local LLM inference engine — forked from [s-n-alexeyev/basalt-manager](https://github.com/s-n-alexeyev/basalt-manager) and rebuilt from scratch for **rootless XDG Base Directory + `systemd --user`** setups with minimal runtime overhead.
 
-It is written in Python with PyQt6 and ships as a single script (or a single self-contained
-executable). No daemon, no web server of its own.
+- **No Python / PyQt6 interpreter overhead** — compiled C++20 executable (~1 MB stripped).
+- **No `QtWebEngine` / Chromium bloat** — pure `Qt6::Core`, `Qt6::Gui`, `Qt6::Widgets`, `Qt6::Network`, and `Qt6::Svg`; the Basalt web console opens in your system browser.
+- **Zero `sudo` required** — manages Basalt strictly in XDG user directories with a `systemd --user` service, isolated CUDA 13 shared libraries, and user-space CLI wrappers.
+- **Zero external tracking** — hardware readings (`nvidia-smi` and `/proc/meminfo`) are strictly local and pause automatically whenever the window is hidden in the tray.
 
 ## Contents
 
-- [Features](#features)
-- [Usage](#usage) — [tray menu](#tray-icon-and-menu) · [models manager](#models-manager) · [settings](#settings) · [monitoring](#monitoring) · [logs, engine, wizard](#logs-engine-versions-and-first-run-wizard)
-- [Requirements](#requirements)
-- [Run](#run) · [build a self-contained executable](#single-self-contained-executable-optional)
-- [Configuration](#configuration)
-- [Translations](#translations)
-- [Development](#development)
-- [Repository layout](#repository-layout)
-- [License](#license)
+- [Goal](#goal)
+- [UI Walkthrough](#ui-walkthrough)
+  - [System Tray](#system-tray)
+  - [Dashboard](#1-dashboard)
+  - [Models Manager](#2-models-manager)
+  - [Config](#3-config)
+  - [Logs & Diagnostics](#4-logs--diagnostics)
+  - [Update Engine & First-Run Setup](#5-update-engine--first-run-setup)
+  - [Benchmarks](#6-benchmarks)
+  - [Settings & Live Translations](#7-settings--live-translations)
+- [XDG Directory Layout](#xdg-directory-layout)
+- [Build & Install](#build--install)
+- [CLI Options](#cli-options)
+- [Repository Layout](#repository-layout)
+- [Attribution & License](#attribution--license)
 
-## Features
+## Goal
 
-- **Service control.** Manages basalt either as a **systemd** service or as a locally launched
-  **command**. Status is shown in the tray (dot colour + tooltip) and refreshed automatically.
-  Privileged actions use `sudo` and the root password is requested lazily, only when really needed.
-- **Autostart.** Optionally starts the engine when the app launches and loads a chosen model (or
-  none); the engine is kept lazy until that moment, so the first model you pick loads immediately.
-- **Model management (Hugging Face).** Browse the official owner and search HF-wide, download
-  models with **resumable partial downloads** (HTTP `Range`), **SHA-256** verification, and
-  registration into the engine's own model config. Parallel downloads, honest network-error
-  handling, and automatic reconnection are built in. Nothing downloaded is silently discarded: a
-  corrupt part is kept aside (`.part.sha-bad-*`), a stopped download keeps its `.part`, and previous
-  versions are pruned so they never pile up invisibly. **Multi-part packs** (`NAME-01.basalt`,
-  `NAME-02.basalt`, …) appear as a single row with the summed size; every missing or outdated part
-  downloads as one batch, and the pack is registered in the engine config only once all of its
-  parts are on disk.
-- **Model parameters by hardware & architecture.** When you add a model, launch parameters
-  (`kv`, `max-context`, `gpu`, `gpu-mode`, `vision`, `vram-reserve-mib`, `spec`, `suffix-draft`,
-  `route-prior`, `route-tail-skip`) are suggested from the GGUF pack's architecture and the
-  detected GPUs/VRAM; a very large MoE pack (bigger than twice the machine's RAM+VRAM — the experts
-  cannot stay in memory) gets the tuned set for that regime: small context, minimal VRAM reserve,
-  drafter windows off and lossy routing flags where the engine accepts them. Every field stays
-  editable. A model already loaded into the engine is shown by row colour; you can load/unload it
-  from the same window.
-- **Engine version.** Pick any release from the repository («Engine (0.7.2)…» shows the installed
-  version): install, reinstall, or downgrade to an older release (architecture-matched archive). The
-  install directory is replaced (keeping `config`), the service is restarted. Downgrading turns off
-  the automatic background update checks (the app would otherwise offer to go back to the newest
-  version); they turn back on when you install a recent version again.
-- **Logs & monitor.** The first engine log view is the engine's own in-memory log (`/api/logs`), with
-  the API key taken from the launch command/unit; `journalctl` and the command stdout log are used as
-  fallbacks. The web monitor opens in an embedded QtWebEngine view (with an install hint when
-  QtWebEngine is absent).
-- **Benchmarks.** Runs the engine's own `basalt-bench` / `basalt-probe` utilities with ready-made
-  presets, keeps history, and shows a live log. (A real run touches the live engine — it always asks.)
-- **Internationalization.** 16 languages ship with the app and the language can be switched live.
-  Translations live in editable JSON files — see [Translations](#translations).
+Make it simple for anyone on Linux to **install, configure, run, monitor, benchmark, and update** the latest Basalt release without touching `/opt`, root `systemd`, or system-wide CUDA packages.
 
-## Usage
+---
 
-### Tray icon and menu
+## UI Walkthrough
 
-![Tray menu](pics/tray-menu.png)
+Launching `basalt-manager` places a dynamic hexagonal SVG status icon in your system tray and opens the unified 7-tab **Control Center** (`Ctrl+1` through `Ctrl+7` to jump between tabs; closing the window minimizes to the tray by default).
 
-The tray icon carries the state: a **green dot** means the engine is active, a grey one — stopped.
-The tooltip lists the service status, the model currently loaded into the engine, and every active
-download with its percentage. The menu:
+### System Tray
 
-| Item | What it does |
-| --- | --- |
-| **Stop / Start basalt** | Service control (the sudo password is asked only on the first privileged action). |
-| **View Logs** | The engine log window (see [Logs](#logs-engine-versions-and-first-run-wizard)). |
-| **Monitoring** | The engine web dashboard in an embedded view (see [Monitoring](#monitoring)). |
-| **Models Manager** | The model window (see [Models manager](#models-manager)). |
-| **Engine (x.y.z)…** | Installed engine version; opens the releases list to install / reinstall / downgrade. |
-| **Settings** | The settings dialog (see [Settings](#settings)). |
-| **About** | Version and contact information. |
-| **Quit** | Asks once, then stops the managed engine and cancels active downloads (partial files stay on disk). |
+- **Dynamic SVG badge:** emerald center when `basalt.service` is active, ember orange when stopped, red when failed, animated spinning arc during downloads or model load/unload, and a blue dot when a newer Basalt release is available.
+- **Context menu:** live service status & loaded model line, **Start / Stop / Restart**, **Quick Load / Unload** submenu for every configured model, quick links to every Control Center tab, **Open Web Console**, and **Quit**.
+- **Single-instance IPC:** launching `basalt-manager` again focuses the running Control Center instead of spawning a second instance.
 
-Which action a **left** or **middle** click performs, and whether menu items show icons, is
-configurable in Settings.
+### 1. Dashboard
 
-### Models manager
+![Dashboard](pics/dashboard.png)
 
-![Models manager](pics/models.png)
+- **Basalt Service (`systemd --user`):** live service state (`active` / `inactive` / `failed`), installed engine version, clickable blue **Update available** badge when a newer `jesdga95/basalt` release is detected, **Start / Stop / Restart**, **Open Web Console** (default browser), **Copy API URL** (`http://127.0.0.1:8080/v1`), and a **Start on boot (`systemd --user enable`)** toggle.
+- **Local Hardware & Server Status:** local GPU model, compute capability (`sm_12.0`), temperature, utilization, power draw, VRAM bar, system RAM bar, and live `/health` + `/metrics` summary when the engine is running.
+- **Registered Models:** lists every model configured in `basalt_config.json` with pack filename, size, KV/context, GPU assignment, and runtime state (`loaded` / `unloaded` / `stopped`), plus one-click **Load into Engine** (`/v1/load`) and **Unload from Engine** (`/v1/unload`).
 
-**Left panel — the model table.** Installed files and the Hugging Face catalog in one sortable
-table: columns *Model*, *Size*, *Repository*, *Status*. Statuses: *Up to date*, *Update available*,
-*Not installed* (catalog models you don't have yet), *Partial* (a stopped download — the exact
-`.part` path is in the tooltip), and a live download (the cell shows the percent, the tooltip the
-bytes). Rows are grouped into pinned blocks (installed → downloading → partial → official catalog →
-third-party hits) and can be multi-selected with Ctrl/Shift. The bottom row holds **Refresh /
-Check** (rescan local files + HF), the context button **Update Selected** (becomes *Download* for
-catalog models and *Stop Download* while transfers run), **Delete Selected** (for installed models
-the engine-config entry is removed too), and a **search field** for all of Hugging Face (Enter or
-the magnifier icon; the last query is remembered).
+### 2. Models Manager
 
-**Right panel — Model Parameters.** Three tabs for the selected model: *Overview* (repository link,
-MoE/dense/vision/MTP badges, architecture line, engine limits, facts — disk size, HF size, modified
-date, clickable path, detected hardware, and recommendations derived from the pack architecture),
-*Sections* (the pack's section table), and *Pack Metadata* (a filterable key tree).
+![Models Manager](pics/models.png)
 
-**Bottom buttons.** *Load / Unload from Engine* is one transformer button — the engine swaps models;
-a model missing from the config is offered to be added with hardware-suggested parameters first.
-*Edit Config* opens the engine JSON config (live validation, a launch-keys panel with hover
-translations). *Compute SHA-256* verifies a file in the background (with a cancel button); for a
-multi-part pack the parts are verified one after another. *Benchmark* runs the engine's bench
-utilities with presets, history and a live log. The engine reads its config only at start, so after
-saving the config or registering a new model the app offers to restart it (only while it runs).
+- **Official Catalog & HF-Wide Search:** scans local `.basalt` packs alongside the official `jesdga` Hugging Face catalog, and searches all of Hugging Face for community `.basalt` packs when you type a query and press `Enter` or click **Search Hugging Face**.
+- **Multi-Part Packs:** automatically groups sharded packs (`NAME-01.basalt`, `NAME-02.basalt`, …) into a single row with combined size and downloads missing/outdated parts as one batch.
+- **Resumable Verified Downloads:** streams directly to hidden `.*.part` files using HTTP `Range` with automatic reconnect on drops, verifies SHA-256 against the Hugging Face LFS `oid` (preserving corrupt parts as `.*.part.sha-bad-*`), and keeps hardlinked previous-version backups (`.*.prev-*`) pruned to your configured limit.
+- **Native BASALTMF v2/v3 Inspector & Advisor:** parses binary `.basalt` headers and embedded `gguf_kv` metadata directly in C++ (architecture, layer count, context length, attention/KV heads, MoE expert counts, Vision/MTP sections), estimates KV cache size per 1024 tokens, and pre-fills hardware-tuned settings when you click **Add / Edit in Config**.
 
-Typical flow: **download** (resumable, parallel, SHA-verified, then registered in the engine config
-with parameters suggested for your GPUs) → **update** when a newer quantization appears (the previous
-version is kept according to Settings) → **load into engine** → **benchmark** if you want numbers.
+### 3. Config
 
-### Settings
+![Config](pics/config.png)
+
+- Visual editor for `$XDG_CONFIG_HOME/basalt/basalt_config.json` (`version: 2`, preserving `//` comment compatibility and unknown custom fields):
+  - **Server Settings:** `host`, `port`, `lazy`, and optional `api-key`.
+  - **Engine Defaults:** `vram-reserve-mib`, `ram-reserve-mib`, `ple-io`, `idle-unload`, `prompt-cache`, `resident-experts`, `resident-budget-gib`, plus **Apply Hardware Recommended**.
+  - **Models Configuration:** add `.basalt` files from disk with architecture-aware defaults, edit per-model `alias`, `gpu`, `gpu-mode`, `kv`, `max-context`, `vision`, `route-prior`, and `route-tail-skip`.
+- **Validate Config** runs `basalt config check` (or `serve.config` fallback on older releases) before saving atomically with a `.bak` backup; **Save & Restart Service** applies changes immediately.
+
+### 4. Logs & Diagnostics
+
+![Logs and Diagnostics](pics/logs.png)
+
+- **Live Log Stream:** polls Basalt's in-memory `/api/logs` endpoint when available and falls back automatically to `journalctl --user -u basalt.service -f` (or switch sources manually), with real-time text filtering and auto-scroll.
+- **Built-in Diagnostics:** one-click **Run Doctor** (`basalt doctor` + fallback checks for CUDA 13 `ldd` linkage, GPU, `.venv`, FFmpeg, `systemd --user` unit, and model files) and **Run Config Check**.
+
+### 5. Update Engine & First-Run Setup
+
+![Update Engine](pics/engine.png)
+
+- **First-Run Setup Wizard:** if no local Basalt runtime is found on startup, launches a guided one-click installer targeting the latest `jesdga95/basalt` release.
+- **Version Manager:** fetches releases from GitHub, highlights the installed and latest tags, displays `release.json` metadata (`CUDA` version, minimum NVIDIA driver, SHA-256) and full release notes, and lets you install, upgrade, or downgrade cleanly:
+  1. Downloads the host-matched archive (`linux-x64` / `linux-arm64`) and verifies SHA-256 + ELF architecture.
+  2. Checks `ldd` and automatically provisions isolated CUDA 13 libraries (`libcudart.so.13`, `libcublas.so.13`, `libcublasLt.so.13`) from PyPI wheels into `$XDG_DATA_HOME/basalt/lib` if missing.
+  3. Bootstraps `.venv` via `uv sync` (Basalt `v0.8.0+`) or `requirements.txt` (`v0.7.x`).
+  4. Swaps `$XDG_DATA_HOME/basalt/runtime` atomically while preserving `.runtime.prev` for one-click **Rollback Previous**, and updates the `systemd --user` unit + `~/.local/bin/basalt*` wrappers.
+
+### 6. Benchmarks
+
+![Benchmarks](pics/benchmarks.png)
+
+- Runs `basalt-bench` and `basalt-probe` with ready-made presets (**Quick**, **Full**, **Probe**, **Hardware only**) plus editable custom arguments.
+- Prompts to stop the live Basalt service before GPU-heavy runs so VRAM is free, streams live output, extracts headline token/s & acceptance metrics, and saves run history in `$XDG_STATE_HOME/basalt-manager/bench_history.json`.
+
+### 7. Settings & Live Translations
 
 ![Settings](pics/settings.png)
 
-Every row is pre-filled with a concrete value (saved setting, else auto-detection, else the default
-path):
+- **Live i18n (16 Languages):** ships with all 15 community `locales/*.json` catalogs (`Korean`, `Japanese`, `Chinese`, `Russian`, `German`, `French`, `Spanish`, `Portuguese`, `Italian`, `Polish`, `Turkish`, `Ukrainian`, `Belarusian`, `Kazakh`, `Arabic`) plus built-in English fallback and optional `Extra Locales Dir` / `$BASALT_LOCALES` overrides. Switching languages updates the tray menu and all 7 tabs live.
+- **Tray, Startup & XDG Paths:** configure tray icon theme (`Auto` / `Color` / `Dark Panel` / `Light Panel`), tray left-click action, desktop login autostart (`~/.config/autostart/basalt-manager.desktop`), engine autostart + default startup model, automatic update checks, backup retention count, and custom XDG path overrides.
 
-- **Systemd service name** — the unit basalt runs under.
-- **sudo password** — *Set…* / *Forget*; only a salted SHA-256 hash is stored, and the password is
-  requested lazily by the first action that really needs it.
-- **Launch mode** — systemd daemon service or a locally launched command.
-- **Launch command** — the exact engine command line (always shown, also in daemon mode).
-- **Load the engine on app start** — autostart; the engine's `--lazy` flag follows this checkbox so
-  nothing is preloaded before you choose a model.
-- **Model at startup** — *First in config*, *Don't load*, or a concrete model from the engine config.
-- **Models directory** / **Engine config file** — where packs live and which JSON the engine reads
-  (both have a «…» picker).
-- **Status poll interval (ms)** / **Initial log lines** — how often the tray refreshes and how many
-  log lines the window loads first.
-- **Tray icon style** / **Show menu item icons** — icon theme and menu icons.
-- **Left / Middle mouse button click** — which action a tray click performs.
-- **Basalt update** — how often a newer engine version is checked (*Never* disables all checks).
-- **Keep old versions** — how many previous model versions to keep when updating (0 = none).
-- **Interface language** — applied **live**, no restart needed.
-- **Translations folder** — an external folder merged over the built-in catalogs.
+---
 
-At the bottom: **Engine setup wizard…** re-runs the first-launch setup (directories, launch mode,
-port, config file, engine parameters tuned to your hardware). The window is non-modal and fixed
-width; **Save** applies everything live (a changed engine config path silently restarts a running
-engine).
+## XDG Directory Layout
 
-### Monitoring
+| Purpose | Default Path |
+| --- | --- |
+| Basalt runtime (`bin/`, `serve/`, `data/`, `.venv`) | `~/.local/share/basalt/runtime` |
+| Previous runtime rollback backup | `~/.local/share/basalt/runtime.prev` |
+| Isolated CUDA 13 runtime libs | `~/.local/share/basalt/lib` |
+| `.basalt` model packs | `~/.local/share/basalt/models` |
+| Basalt server config (`version: 2`) | `~/.config/basalt/basalt_config.json` |
+| `systemd --user` unit | `~/.config/systemd/user/basalt.service` |
+| Basalt CLI wrappers (`LD_LIBRARY_PATH`-wrapped) | `~/.local/bin/basalt`, `basalt-bench`, `basalt-probe` |
+| `basalt-manager` binary & desktop entry | `~/.local/bin/basalt-manager`, `~/.local/share/applications/basalt-manager.desktop` |
+| `basalt-manager` locales & config/state | `~/.local/share/basalt-manager/locales`, `~/.config/basalt-manager/config.json`, `~/.local/state/basalt-manager/` |
 
-![Monitoring](pics/monitor.png)
+---
 
-The engine's own dashboard in an embedded QtWebEngine view: decode/prefill throughput in tok/s,
-experts residency (VRAM / over PCIe / CPU·RAM) with a hex map of resident experts, tabs for
-*Requests*, *Slots*, *Hardware* and *Logs*, plus totals and the conversation cache. The URL and API
-key are resolved from the launch command / systemd unit. If PyQt6-WebEngine is not installed, an
-install hint is shown instead of the view.
+## Build & Install
 
-### Logs, engine versions, first-run wizard
-
-![Logs](pics/logs.png)
-
-- **Logs** — the engine's in-memory ring log first (`/api/logs`, with the API key taken from the
-  launch command/unit), falling back to `journalctl` or the command's stdout log file.
-- **Engine menu** — the releases list from GitHub: install, reinstall, or downgrade to an older
-  release; downgrading disables the automatic update checks until you install a recent version again.
-- **First-run wizard** — asks for the engine directory, launch mode, port, config file and models
-  directory, applies engine parameters tuned to your hardware and registers missing model packs;
-  re-run any time from Settings.
-
-## Requirements
-
-- **Linux** (uses `systemd`, `sudo`, `faillock`, `/proc`).
-- **Python 3.10+** with **PyQt6**. `PyQt6-WebEngine` is optional and only needed for the monitor.
-- `sudo`, a `systemd` unit for basalt (or a command), and `faillock` for the service actions.
-
-## Run
+### Option 1: Reproducible Podman Build (Fedora 45, zero host `-devel` packages)
 
 ```bash
-python3 basalt-manager.py
+./scripts/build-podman.sh
+./scripts/install-user.sh
 ```
 
-A second copy of the running instance is blocked by a single-instance lock. If a *different* file is
-already running, the app tells you both paths instead of silently exiting.
+`build-podman.sh` builds `Containerfile.build` (`localhost/basalt-manager-builder:fc45` with `gcc-c++`, `cmake`, `ninja-build`, `qt6-qtbase-devel`, and `qt6-qtsvg-devel`), compiles a stripped Release binary at `build/basalt-manager` linked directly against the host's Qt6 runtime libraries, and leaves the host free of `-devel` packages.
 
-Launching does **not** ask for the root password; it is requested the first time an action actually
-needs it. Only a salted SHA-256 of the password is stored, never the password itself.
+### Option 2: Native CMake Build (any Linux distro)
 
-> Quitting the app stops the managed engine (after a confirmation) and cancels any active downloads.
-
-### Single self-contained executable (optional)
+Requires a C++20 compiler, `cmake` ≥ 3.22, `ninja` (or `make`), and Qt6 development packages (`Core`, `Gui`, `Widgets`, `Network`, `Svg`).
 
 ```bash
-./build.sh                    # → dist/basalt-manager
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+./scripts/install-user.sh
 ```
 
-This builds a PyInstaller onefile bundle (Qt + QtWebEngine + the `locales/` catalog are packed
-inside, so the binary needs nothing next to it). The original script always remains the primary
-artifact. Building requires a venv with `pyinstaller PyQt6 PyQt6-WebEngine` (the script prints the
-exact command when it is missing). The built bundle needs **glibc ≥ 2.34** on the target machine
-(manylinux Qt wheels). Prebuilt archives are attached to the [releases](https://github.com/s-n-alexeyev/basalt-manager/releases).
+---
 
-### Self-check without starting the tray
+## CLI Options
 
 ```bash
-python3 basalt-manager.py --self-test
+basalt-manager                     # Open Control Center + system tray
+basalt-manager --tray              # Start minimized in the system tray
+basalt-manager --tab models        # Open directly to a tab (dashboard|models|config|logs|engine|bench|settings)
+basalt-manager --lang ko           # Override UI language (ISO 639-1 code)
+basalt-manager --self-test         # Run non-interactive verification suite
+basalt-manager --dump-screenshots <dir>  # Render tab screenshots for docs/QA
 ```
 
-Prints the resolved paths, Python/Qt/WebEngine status and the number of languages found in the
-catalog, then exits — useful as a smoke gate after packaging or deployment.
+---
 
-## Configuration
+## Repository Layout
 
-Settings live in `~/.config/basalt-manager/config.json` (created on first run) and are editable in
-**Settings**. Highlights: the systemd service name, launch mode/command, models directory and engine
-config file, autostart and the model loaded at startup, the sudo-password row, tray-click actions,
-tray icon theme, the update-check interval, how many previous model versions to keep, the
-**interface language**, and an external **translations folder**. An optional partial-download
-registry lives beside the config.
-
-## Translations
-
-basalt-manager is localized into 16 languages, and the language applies **live** — pick one in
-Settings and the tray menu, tooltip, status line and the whole Settings dialog re-translate
-immediately (other open windows update when reopened).
-
-The model is **gettext-style with English-as-key**: the English text you see at a call site *is* the
-lookup key. `tr("Settings")` returns the current language's translation for "Settings", or the
-English text itself if that string has not been translated. Because English is inline in the code,
-the app is fully functional with no translation files at all — missing translations just fall back to
-English, one string at a time.
-
-### File format
-
-Each language is one JSON file in `locales/`. The **file name is for humans** — give it an English
-name (e.g. `Russian.json`, `German.json`, `Arabic.json`). The application identifies the language by
-the **`code` field inside the file**, not by the file name.
-
-```json
-{
-  "code": "de",
-  "name": "Deutsch",
-  "strings": {
-    "Settings": "Einstellungen",
-    "Quit": "Beenden"
-  }
-}
+```text
+CMakeLists.txt            # C++20 + Qt6 build definition
+Containerfile.build       # Fedora 45 rootless Podman builder image
+src/
+  main.cpp                # Entrypoint, CLI parser, single-instance IPC, --self-test
+  core/                   # XdgPaths, I18n, AppConfig, BasaltConfig, HardwareInfo,
+                          # BasaltPack, SystemdUser, BasaltApiClient, EngineInstaller,
+                          # HfModelManager, Diagnostics, BenchRunner
+  ui/                     # TrayIconRenderer, TrayController, MainWindow, 7 Tabs, FirstRunWizard
+resources/resources.qrc   # Bundled hexagonal SVG app icon
+locales/*.json            # Editable gettext-style JSON translation catalogs (16 languages)
+pics/                     # App SVG icon and live UI screenshots
+scripts/
+  build-podman.sh         # One-command Fedora 45 Podman container build
+  install-user.sh         # XDG user-space installer (~/.local/bin + desktop entry)
 ```
 
-- `code` — the language's **ISO 639-1** tag (see [Language codes](#language-codes-for-translators)). It
-  is the machine identity: how the language is stored in the config and how *Auto-detect* matches your
-  system language. `en` is the built-in fallback and has no file.
-- `name` — the label shown in the language picker (and the natural choice for the file name).
-- `strings` — a map of the **exact English text** → your translation. Only the strings you list are
-  translated; everything else falls back to English, one string at a time.
+---
 
-The picker lists languages alphabetically by their `name`, and *Auto-detect* is always listed first.
+## Attribution & License
 
-### Language codes (for translators)
+Forked from [s-n-alexeyev/basalt-manager](https://github.com/s-n-alexeyev/basalt-manager), preserving its GNU GPL v3 license, hexagonal Basalt SVG icon concept, BASALTMF/hardware heuristics, and community `locales/*.json` catalogs while rewriting the application in native C++20 + Qt6 for rootless XDG + `systemd --user` workflows.
 
-The `code` is **not invented here** — it is the ISO 639-1 tag, the same two-letter code every OS,
-browser and toolkit uses (`ru`, `de`, `es`, `pt`, `ja`, `ar`, `uk`, …; regional variants use BCP 47,
-e.g. `pt-BR`). Find your language's code in the [ISO 639-1 list](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes),
-or check what your system already reports (your locale is exactly this code plus a region). You usually
-do not need to look it up at all: **copy an existing file** and keep its `code`. If the `code` is
-missing or wrong, the language **still appears in the menu and works when selected by hand** — you only
-lose automatic selection.
-
-### Add a language
-
-1. Copy an existing file (e.g. `locales/German.json`) to an English name of your own (`locales/Marathi.json`),
-   set `code` to your language's ISO 639-1 tag, set `name` to the language as its speakers write it,
-   and translate the values in `strings`. You do **not** have to translate every string — untranslated
-   ones fall back to English, one string at a time.
-2. Check the file before publishing it: the JSON must be valid, the `code` must be unique among the
-   catalogs, and every `{placeholder}` (e.g. `{name}`) used in your strings must also exist in its
-   English key — an extra placeholder would crash string formatting at runtime.
-
-You can also keep translations **outside** the install: point the `locales_dir` setting (or the
-`$BASALT_LOCALES` environment variable, which wins) at a folder of these files. Such a folder is
-**merged over** the bundled catalog by key, so a distribution or community can override just a few
-strings, or ship a whole extra language, without touching the program. A broken/invalid file is
-skipped rather than aborting startup.
-
-## Development
-
-- Verify edits with `python3 -m py_compile basalt-manager.py` and the smoke gate
-  `python3 basalt-manager.py --self-test`.
-- The project intentionally stays a single self-contained script plus a `locales/` catalog; there is
-  no CI, lint, formatter, or dependency manifest.
-
-## Repository layout
-
-```
-basalt-manager.py       # the application (single file)
-locales/*.json          # one translation file per language (English file name; identity = "code" field)
-pics/                   # screenshots and the app icon used by this README
-basalt-manager.spec     # PyInstaller spec (bundles locales/ into the onefile binary)
-build.sh                # builds dist/basalt-manager
-```
-
-## License
-
-GNU GPL v3 — see `LICENSE`.
+Licensed under **GNU GPL v3** — see [LICENSE](LICENSE).
